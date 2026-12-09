@@ -9,7 +9,8 @@
 ![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
-![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose%208-47A248?logo=mongodb&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose%209-47A248?logo=mongodb&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![Django](https://img.shields.io/badge/Django-4.2-092E20?logo=django&logoColor=white)
 
@@ -44,7 +45,7 @@ Each concept is documented in its own chapter and then brought together in two w
 | | **Node.js (MERN)** | **Python (Django)** |
 |---|---|---|
 | Backend | Express 5, Mongoose, Socket.IO, Axios | Django 4.2, Requests |
-| Frontend | React 18, Vite, Tailwind CSS, SweetAlert2 | Django templates, Bootstrap 5 |
+| Frontend | React 18 with TypeScript, Vite, Tailwind CSS, SweetAlert2 | Django templates, Bootstrap 5 |
 | Storage | MongoDB | SQLite (Django ORM) |
 | OAuth token | Fetched once and reused until it expires | Fetched per request by a helper function |
 | Status checking | Callback result pushed to the browser over Socket.IO, with client-side polling of the STK Query API as a backup | Client-side polling of the STK Query API through a Django view |

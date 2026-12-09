@@ -1,6 +1,6 @@
 # M-Pesa Express (STK Push): MERN
 
-A small Express + MongoDB + React app that sends an M-Pesa STK push to a customer's phone, receives Safaricom's callback and shows the result in the browser the moment it arrives.
+A small Express + MongoDB backend with a React + TypeScript client that sends an M-Pesa STK push to a customer's phone, receives Safaricom's callback and shows the result in the browser the moment it arrives.
 
 ```
 backend/
@@ -8,10 +8,12 @@ backend/
   routes/mpesa.js       All the M-Pesa code: token, STK push, callback, status query, transactions
   models/Payment.js     One document per payment
 client/
-  src/api.js            Backend URL, axios instance and waitForPayment()
-  src/pages/PayWithMpesa.jsx    Payment form
-  src/pages/Transactions.jsx    Latest payments with their status
+  src/api.ts            Backend URL, axios instance, payment types and waitForPayment()
+  src/pages/PayWithMpesa.tsx    Payment form
+  src/pages/Transactions.tsx    Latest payments with their status
 ```
+
+The client is written in TypeScript. `npm run build` type-checks it before bundling, and `npm run lint` runs ESLint with `typescript-eslint`.
 
 ## Quick start
 
