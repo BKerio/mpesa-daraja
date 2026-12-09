@@ -1,28 +1,47 @@
-import { useState } from "react";
-import Swal from "sweetalert2";
+import { useState, type FormEvent } from "react";
+import { isAxiosError } from "axios";
+import Swal, { type SweetAlertIcon } from "sweetalert2";
 import { Loader2, Smartphone } from "lucide-react";
-import { api, SERVER_URL, waitForPayment } from "../api";
+import {
+  api,
+  SERVER_URL,
+  waitForPayment,
+  type ApiError,
+  type PaymentStatus,
+  type StkPushResponse,
+} from "../api";
 
 const GREEN = "#16a34a";
 
+interface ResultMessage {
+  icon: SweetAlertIcon;
+  title: string;
+  text?: string;
+}
+
 // What to tell the customer for each final status
-const RESULTS = {
+const RESULTS: Partial<Record<PaymentStatus, ResultMessage>> = {
   success: { icon: "success", title: "Payment successful" },
   cancelled: { icon: "error", title: "Payment cancelled", text: "You cancelled the M-Pesa prompt." },
   wrong_pin: { icon: "error", title: "Wrong PIN", text: "The M-Pesa PIN entered was incorrect. Please try again." },
   insufficient_funds: { icon: "error", title: "Insufficient funds", text: "Your M-Pesa balance is too low for this payment." },
   timeout: { icon: "warning", title: "No response", text: "We did not get a response in time. Please try again." },
-  failed: { icon: "error", title: "Payment failed" },
 };
+const FAILED: ResultMessage = { icon: "error", title: "Payment failed" };
+
+interface FormErrors {
+  phone?: string;
+  amount?: string;
+}
 
 const PayWithMpesa = () => {
   const [phone, setPhone] = useState("");
   const [amount, setAmount] = useState("");
-  const [errors, setErrors] = useState({});
+  const [errors, setErrors] = useState<FormErrors>({});
   const [loading, setLoading] = useState(false);
 
   const validate = () => {
-    const found = {};
+    const found: FormErrors = {};
     if (!/^(\+?254|0)[17]\d{8}$/.test(phone.replace(/\s/g, ""))) {
       found.phone = "Enter a valid Safaricom number, e.g. 0712345678";
     }
@@ -34,14 +53,14 @@ const PayWithMpesa = () => {
     return Object.keys(found).length === 0;
   };
 
-  const handleSubmit = async (e) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!validate()) return;
     setLoading(true);
 
     try {
       // 1. Ask the backend to send the STK push
-      const { data } = await api.post("/stkpush", { phone, amount: Number(amount) });
+      const { data } = await api.post<StkPushResponse>("/stkpush", { phone, amount: Number(amount) });
 
       // 2. Wait while the customer enters their PIN
       Swal.fire({
@@ -54,7 +73,7 @@ const PayWithMpesa = () => {
       const result = await waitForPayment(data.CheckoutRequestID);
 
       // 3. Show the result
-      const shown = RESULTS[result.status] || RESULTS.failed;
+      const shown = RESULTS[result.status] ?? FAILED;
       const text =
         result.status === "success"
           ? `KES ${result.amount ?? amount} received.${result.receipt ? ` Receipt: ${result.receipt}` : ""}`
@@ -67,11 +86,12 @@ const PayWithMpesa = () => {
         setAmount("");
       }
     } catch (err) {
+      const reply = isAxiosError<ApiError>(err) ? err.response : undefined;
       Swal.fire({
         icon: "error",
         title: "Could not start the payment",
-        text: err.response
-          ? err.response.data?.details || err.response.data?.error || "Please try again."
+        text: reply
+          ? reply.data?.details || reply.data?.error || "Please try again."
           : `Could not reach the server at ${SERVER_URL}. Is the backend running?`,
         confirmButtonColor: GREEN,
       });
@@ -80,7 +100,7 @@ const PayWithMpesa = () => {
     }
   };
 
-  const inputClass = (hasError) =>
+  const inputClass = (hasError?: string) =>
     `w-full py-3 pr-4 rounded-xl border shadow-sm outline-none transition focus:ring-2 ${
       hasError ? "border-red-400 focus:ring-red-300" : "border-slate-300 focus:ring-green-400"
     }`;

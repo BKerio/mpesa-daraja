@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import { Loader2, RefreshCw, Search } from "lucide-react";
-import { api } from "../api";
+import { api, type ApiError, type Payment, type PaymentStatus } from "../api";
 
-const STATUS_STYLES = {
+const STATUS_STYLES: Partial<Record<PaymentStatus, string>> = {
   success: "bg-green-100 text-green-700",
   pending: "bg-yellow-100 text-yellow-700",
 };
+const FAILED_STYLE = "bg-red-100 text-red-700";
 
 // 254712345678 -> 254712***678
-const maskPhone = (phone) => (phone ? phone.replace(/^(\d{6})\d{3}/, "$1***") : "-");
+const maskPhone = (phone?: string) => (phone ? phone.replace(/^(\d{6})\d{3}/, "$1***") : "-");
 
 const Transactions = () => {
-  const [payments, setPayments] = useState([]);
+  const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -20,10 +22,11 @@ const Transactions = () => {
     setLoading(true);
     setError("");
     try {
-      const { data } = await api.get("/transactions");
+      const { data } = await api.get<Payment[]>("/transactions");
       setPayments(data);
     } catch (err) {
-      setError(err.response?.data?.error || "Could not reach the server. Is the backend running?");
+      const message = isAxiosError<ApiError>(err) ? err.response?.data?.error : undefined;
+      setError(message || "Could not reach the server. Is the backend running?");
     } finally {
       setLoading(false);
     }
@@ -102,7 +105,7 @@ const Transactions = () => {
                     <span
                       title={p.ResultDesc}
                       className={`px-2 py-1 rounded-full text-xs font-medium capitalize ${
-                        STATUS_STYLES[p.Status] || "bg-red-100 text-red-700"
+                        STATUS_STYLES[p.Status] ?? FAILED_STYLE
                       }`}
                     >
                       {p.Status.replace("_", " ")}
