@@ -6,8 +6,8 @@
 
 ![Safaricom Daraja](https://img.shields.io/badge/Safaricom-Daraja%20API-4CAF50)
 ![M-Pesa Express](https://img.shields.io/badge/M--Pesa-Express%20(STK%20Push)-00A651)
-![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?logo=node.js&logoColor=white)
-![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
+![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![MongoDB](https://img.shields.io/badge/MongoDB-Mongoose%208-47A248?logo=mongodb&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
@@ -43,11 +43,11 @@ Each concept is documented in its own chapter and then brought together in two w
 
 | | **Node.js (MERN)** | **Python (Django)** |
 |---|---|---|
-| Backend | Express 4, Mongoose 8, Axios | Django 4.2, Requests |
-| Frontend | React 18, Vite, Tailwind CSS | Django templates, Bootstrap 5 |
+| Backend | Express 5, Mongoose, Socket.IO, Axios | Django 4.2, Requests |
+| Frontend | React 18, Vite, Tailwind CSS, SweetAlert2 | Django templates, Bootstrap 5 |
 | Storage | MongoDB | SQLite (Django ORM) |
-| OAuth token | Fetched per request by an Express middleware | Fetched per request by a helper function |
-| Status checking | Server-side polling of the STK Query API (12 attempts, 5s apart) | Client-side polling of the STK Query API through a Django view |
+| OAuth token | Fetched once and reused until it expires | Fetched per request by a helper function |
+| Status checking | Callback result pushed to the browser over Socket.IO, with client-side polling of the STK Query API as a backup | Client-side polling of the STK Query API through a Django view |
 
 **What you will learn**
 
@@ -122,13 +122,12 @@ The same timestamp must be sent in the `Timestamp` field of the request body.
 
 ### Node.js (MERN)
 
-An Express API that exposes three endpoints, paired with a React single-page app.
+An Express API with all of its M-Pesa code in one file (`backend/routes/mpesa.js`), paired with a React single-page app. See the [MERN README](07.%20Compelete%20Code/JavaScript%20(MERN)/) for a walkthrough.
 
-- **Authentication middleware** fetches a Daraja access token and attaches it to the request before the STK Push and STK Query handlers run.
-- **STK Push controller** validates the input, builds the password and returns the `CheckoutRequestID` to the client.
-- **Callback controller** extracts `Amount`, `MpesaReceiptNumber` and `PhoneNumber` from the callback metadata and stores a completed transaction in MongoDB.
-- **STK Query controller** polls Daraja on the server for up to one minute and returns `Success`, `Failure` or `Timeout` (HTTP 408).
-- **React client** provides a payment form and a status view that celebrates a successful payment with a confetti animation.
+- **STK Push** validates and normalises the phone number (`07…`, `01…`, `254…` or `+254…`), sends the request and saves a `pending` payment keyed by its `CheckoutRequestID`.
+- **Callback** acknowledges Safaricom immediately, saves the result (successful or not) and pushes it over Socket.IO to the browser waiting on that payment.
+- **STK Query** is a backup for when the callback cannot reach you. It answers from the database if the callback has already arrived, and otherwise asks Daraja.
+- **React client** has a payment form that waits for the result in a SweetAlert2 dialog, and a transactions page listing the latest payments with their status.
 
 ### Python (Django)
 
@@ -146,7 +145,7 @@ A server-rendered Django application with a single `mpesa_express` app.
 ### Prerequisites
 
 - A **Safaricom Daraja** app with M-Pesa Express enabled ([developer.safaricom.co.ke](https://developer.safaricom.co.ke)). See [Chapter 3](03.%20Getting%20Credentials/).
-- **Node.js 18+** and npm, and a **MongoDB** instance (local or Atlas), for the MERN implementation
+- **Node.js 20+** and npm, and a **MongoDB** instance (local or Atlas), for the MERN implementation
 - **Python 3.12** for the Django implementation
 - A tunnelling tool such as **ngrok** or **Cloudflare Tunnel** to receive callbacks during development
 
@@ -160,18 +159,17 @@ cd mpesa-daraja
 ### Run the MERN implementation
 
 ```bash
-# Terminal 1: API
+# Terminal 1: API on http://localhost:5000
 cd "07. Compelete Code/JavaScript (MERN)/backend"
+cp .env.example .env            # then fill in your Daraja credentials
 npm install
-npm start                       # nodemon index.js
+npm run dev                     # restarts on file changes
 
 # Terminal 2: React client on http://localhost:5173
-cd "07. Compelete Code/JavaScript (MERN)/mpesa_express"
+cd "07. Compelete Code/JavaScript (MERN)/client"
 npm install
 npm run dev
 ```
-
-> The client expects the API at `http://localhost:5000/api/v1/payment`. Set `PORT=5000` in the backend `.env`, because the server defaults to port `8000`.
 
 ### Run the Django implementation
 
@@ -197,14 +195,20 @@ Both implementations read their settings from a `.env` file in the backend direc
 ```env
 PORT=5000
 MONGO_URI=mongodb://127.0.0.1:27017/mpesa
+CLIENT_ORIGIN=http://localhost:5173
 
-BASE_URL=https://sandbox.safaricom.co.ke
-CONSUMER_KEY=your_consumer_key
-CONSUMER_SECRET=your_consumer_secret
-SHORTCODE=174379
-PASSKEY=your_passkey
-CALLBACK_URL=https://<public-host>/api/v1/payment/callback
+MPESA_BASE_URL=https://sandbox.safaricom.co.ke
+MPESA_CONSUMER_KEY=your_consumer_key
+MPESA_CONSUMER_SECRET=your_consumer_secret
+MPESA_SHORTCODE=174379
+MPESA_PASSKEY=your_passkey
+MPESA_CALLBACK_URL=https://<public-host>/api/stkpush/callback
+
+MPESA_TRANSACTIONTYPE=CustomerPayBillOnline   # or CustomerBuyGoodsOnline for a Till
+TILL_NO=                                      # your Till number, for CustomerBuyGoodsOnline
 ```
+
+The React client reads `VITE_SERVER_URL` from `client/.env` and defaults to `http://localhost:5000`.
 
 ### Django: `payments/.env`
 
@@ -219,12 +223,14 @@ CALLBACK_URL=https://<public-host>/callback/
 
 | Variable | Description |
 |---|---|
-| `BASE_URL` / `MPESA_BASE_URL` | `https://sandbox.safaricom.co.ke` for testing, `https://api.safaricom.co.ke` for production |
-| `CONSUMER_KEY`, `CONSUMER_SECRET` | From your app on the Daraja portal |
-| `SHORTCODE` / `MPESA_SHORTCODE` | Your Paybill number. The sandbox uses `174379`. |
-| `PASSKEY` / `MPESA_PASSKEY` | The Lipa Na M-Pesa Online passkey. The sandbox passkey is listed on the Daraja simulator. |
-| `CALLBACK_URL` | A **public HTTPS** URL that Safaricom can reach. `localhost` will not work. |
+| `MPESA_BASE_URL` | `https://sandbox.safaricom.co.ke` for testing, `https://api.safaricom.co.ke` for production |
+| `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET` (MERN)<br>`CONSUMER_KEY`, `CONSUMER_SECRET` (Django) | From your app on the Daraja portal |
+| `MPESA_SHORTCODE` | Your Paybill number. The sandbox uses `174379`. |
+| `MPESA_PASSKEY` | The Lipa Na M-Pesa Online passkey. The sandbox passkey is listed on the Daraja simulator. |
+| `MPESA_CALLBACK_URL` (MERN)<br>`CALLBACK_URL` (Django) | A **public HTTPS** URL that Safaricom can reach. `localhost` will not work. |
 | `MONGO_URI` | MongoDB connection string (MERN only). The server exits if it cannot connect. |
+| `MPESA_TRANSACTIONTYPE`, `TILL_NO` | MERN only. Use `CustomerBuyGoodsOnline` and set `TILL_NO` to collect into a Till instead of a Paybill. |
+| `CLIENT_ORIGIN` | MERN only. The React client's URL, allowed by CORS. Leave empty to allow any origin. |
 
 > **Never commit `.env` files or credentials.** Rotate any key that has been pushed to a repository.
 
@@ -249,29 +255,33 @@ If the callback cannot reach you, payments still complete on the customer's phon
 
 ### MERN
 
-Base URL: `http://localhost:5000/api/v1/payment`
+Base URL: `http://localhost:5000/api`
 
 | Method | Path | Body | Description |
 |---|---|---|---|
-| `POST` | `/send-stk-push` | `{ phoneNumber, amount }` | Initiates an STK Push. `phoneNumber` must be in `2547XXXXXXXX` format. |
-| `POST` | `/callback` | Daraja payload | Receives the payment result from Safaricom and stores successful transactions. |
-| `POST` | `/stk-query` | `{ checkoutRequestID }` | Polls Daraja for up to 60 seconds and returns the final status. |
+| `POST` | `/stkpush` | `{ phone, amount }` | Initiates an STK Push and saves a `pending` payment. `phone` can be `07…`, `01…`, `254…` or `+254…`. |
+| `POST` | `/stkpush/callback` | Daraja payload | Receives the payment result from Safaricom, saves it and pushes it to the browser over Socket.IO. |
+| `POST` | `/stkquery` | `{ checkoutRequestId }` | Returns the payment's current status, asking Daraja if no callback has arrived yet. |
+| `GET` | `/transactions` | | The latest 50 payments, newest first. |
+
+To get the result in real time, connect with Socket.IO, emit `join_checkout` with `{ checkoutRequestId }` and listen for `transaction_update`.
 
 <details>
 <summary><strong>Example: initiate a payment</strong></summary>
 
 ```bash
-curl -X POST http://localhost:5000/api/v1/payment/send-stk-push \
+curl -X POST http://localhost:5000/api/stkpush \
   -H "Content-Type: application/json" \
-  -d '{"phoneNumber":"254712345678","amount":1}'
+  -d '{"phone":"0712345678","amount":1}'
 ```
 
 ```json
 {
-  "message": "STK push request sent successfully.",
-  "checkoutRequestID": "ws_CO_011220261430053925",
-  "merchantRequestID": "29115-34620561-1",
-  "responseDescription": "Success. Request accepted for processing"
+  "MerchantRequestID": "29115-34620561-1",
+  "CheckoutRequestID": "ws_CO_011220261430053925",
+  "ResponseCode": "0",
+  "ResponseDescription": "Success. Request accepted for processing",
+  "CustomerMessage": "Success. Request accepted for processing"
 }
 ```
 
@@ -281,22 +291,24 @@ curl -X POST http://localhost:5000/api/v1/payment/send-stk-push \
 <summary><strong>Example: query a payment</strong></summary>
 
 ```bash
-curl -X POST http://localhost:5000/api/v1/payment/stk-query \
+curl -X POST http://localhost:5000/api/stkquery \
   -H "Content-Type: application/json" \
-  -d '{"checkoutRequestID":"ws_CO_011220261430053925"}'
+  -d '{"checkoutRequestId":"ws_CO_011220261430053925"}'
 ```
 
 ```json
 {
-  "status": "Success",
-  "message": "Payment successful",
-  "data": {
-    "ResponseCode": "0",
-    "ResultCode": "0",
-    "ResultDesc": "The service request is processed successfully."
-  }
+  "checkoutRequestId": "ws_CO_011220261430053925",
+  "status": "success",
+  "resultCode": 0,
+  "resultDesc": "The service request is processed successfully.",
+  "amount": 1,
+  "receipt": "NLJ7RT61SV",
+  "phone": "254712345678"
 }
 ```
+
+While the customer has not yet responded, `status` is `pending`. Other values are `cancelled`, `insufficient_funds`, `wrong_pin`, `timeout` and `failed`.
 
 </details>
 
@@ -338,16 +350,16 @@ Base URL: `http://127.0.0.1:8000`
 
 ## Data model
 
-Both implementations store a `Transaction` record for each successful payment.
+The MERN implementation stores a `Payment` for every STK Push, created as `pending` and updated when the result arrives. The Django implementation stores a `Transaction` for each successful payment.
 
 | Field | MERN (Mongoose) | Django (ORM) | Notes |
 |---|---|---|---|
-| Amount | `amount: Number` | `amount: DecimalField` | Must be greater than zero (MERN) |
-| Checkout ID | `checkoutId: String` | `checkout_id: CharField` | Unique. The Daraja `CheckoutRequestID`. |
-| Receipt | `mpesaCode: String` | `mpesa_code: CharField` | Unique. The M-Pesa receipt number. |
-| Phone | `phoneNumber: String` | `phone_number: CharField` | MERN validates the `254XXXXXXXXX` format |
-| Status | `Pending` · `Completed` · `Failed` | Free text (`Success`) | |
-| Timestamps | `timestamp`, `createdAt`, `updatedAt` | `timestamp` | Set automatically |
+| Checkout ID | `CheckoutRequestID: String` | `checkout_id: CharField` | Unique. The Daraja `CheckoutRequestID`. |
+| Amount | `Amount: Number` | `amount: DecimalField` | |
+| Phone | `PhoneNumber: String` | `phone_number: CharField` | `254XXXXXXXXX` format |
+| Receipt | `MpesaReceiptNumber: String` | `mpesa_code: CharField` | The M-Pesa receipt number, from the callback |
+| Status | `pending` · `success` · `cancelled` · `insufficient_funds` · `wrong_pin` · `timeout` · `failed` | Free text (`Success`) | MERN also keeps Daraja's `ResultCode` and `ResultDesc` |
+| Timestamps | `TransactionDate`, `createdAt`, `updatedAt` | `timestamp` | `TransactionDate` is when M-Pesa completed the payment |
 
 ---
 
@@ -372,11 +384,12 @@ While a payment is still in progress, the STK Query API responds with an error s
 | Symptom | Likely cause |
 |---|---|
 | `400 Invalid Access Token` | The consumer key and secret belong to a different environment than `BASE_URL`, or the token has expired. |
-| `Bad Request - Invalid Timestamp` or password errors | The passkey does not match the shortcode, or the server clock is not on East Africa Time (UTC+3). The timestamp is generated from the server's local time. |
+| `Bad Request - Invalid Timestamp` or password errors | The passkey does not match the shortcode. In the Django implementation, the server clock may also not be on East Africa Time (UTC+3), because it generates the timestamp from the server's local time. The MERN backend always uses UTC+3. |
 | `Invalid PhoneNumber` | The number is not in `2547XXXXXXXX` or `2541XXXXXXXX` format. |
 | The STK prompt arrives, but the result is never recorded | `CALLBACK_URL` is not publicly reachable, or the ngrok URL has changed. Use the status query as a fallback. |
-| The React client cannot reach the API | The backend is running on port `8000` instead of `5000`. Set `PORT=5000`. |
-| The MERN server exits on startup | `MONGO_URI` is missing or MongoDB is not running. |
+| The React client cannot reach the API | The backend is not running, or it is not on `http://localhost:5000`. Set `VITE_SERVER_URL` in `client/.env` to match. On macOS, AirPlay Receiver also uses port `5000`, so set `PORT` to another port, such as `5050`. |
+| The MERN server exits on startup | It prints the variables missing from `backend/.env`, or MongoDB is not running. |
+| The payment dialog waits for two minutes, then says "No response" | The customer did not respond, or neither the callback nor the status check reached the backend. Check the backend logs for `STK query failed`. |
 
 ---
 
@@ -384,14 +397,13 @@ While a payment is still in progress, the STK Query API responds with an error s
 
 These implementations are built for learning. Address the following before handling real payments:
 
-- **Store the `CheckoutRequestID` at initiation.** Create a `Pending` record when the STK Push is accepted, then update it from the callback. In the MERN backend the callback does not currently set `checkoutId`, which the schema requires, so successful payments fail to save.
-- **Record failed payments too.** Both callbacks discard non-zero result codes. Persist them so customers and support staff can see what happened.
-- **Always acknowledge callbacks.** Return HTTP 200 to Safaricom once a callback is received, even for failed payments, and make the handler idempotent so retries do not create duplicates.
-- **Cache the access token.** Daraja tokens are valid for one hour. Fetching a new one on every request adds latency and counts against rate limits.
+- **Store the `CheckoutRequestID` at initiation and record failed payments.** The MERN backend saves a `pending` payment when the STK Push is accepted and updates it with every result. The Django callback discards non-zero result codes. Persist them so customers and support staff can see what happened.
+- **Always acknowledge callbacks.** Return HTTP 200 to Safaricom once a callback is received, even for failed payments, and make the handler idempotent so retries do not create duplicates. The MERN backend does both.
+- **Cache the access token.** Daraja tokens are valid for one hour. The MERN backend reuses its token. The Django implementation fetches a new one on every request, which adds latency and counts against rate limits.
 - **Protect the callback endpoint.** Daraja does not sign callbacks. Use an unguessable callback path, restrict access to Safaricom's IP ranges, and confirm results with the STK Query API before fulfilling orders.
-- **Validate input and rate-limit.** Check phone number format and amount bounds, and rate-limit the STK Push endpoint to prevent prompt spam.
-- **Fix the timezone.** Generate the timestamp in `Africa/Nairobi` explicitly rather than relying on the server's local time.
-- **Avoid blocking requests.** The MERN STK Query handler holds the HTTP request open for up to 60 seconds. Prefer client-side polling or push updates through WebSockets.
+- **Protect the transactions endpoint.** The MERN `GET /api/transactions` endpoint is public. Put it behind authentication, and set `CLIENT_ORIGIN` so only your site can call the API from a browser.
+- **Rate-limit.** Both implementations validate the phone number and amount, but neither rate-limits the STK Push endpoint, which leaves it open to prompt spam.
+- **Fix the timezone.** The Django implementation generates the timestamp from the server's local time. Generate it in `Africa/Nairobi` explicitly, as the MERN backend does.
 - **Harden the Django settings.** Set `DEBUG=False`, configure `ALLOWED_HOSTS`, load `SECRET_KEY` from the environment and move from SQLite to PostgreSQL.
 - **Remove committed artifacts.** The Django `venv/` directory and `db.sqlite3` are tracked in the repository and should be removed and added to `.gitignore`.
 
